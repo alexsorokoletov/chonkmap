@@ -1,5 +1,7 @@
 # docs
 
+Guides: [commands and output](commands.md), [kept scans](kept-scans.md), [duplicates](dupes.md), [load on the machine](load.md).
+
 Documents and reference material are sorted by license type.
 
 | Folder | Contents |
