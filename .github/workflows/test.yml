@@ -19,6 +19,8 @@ jobs:
         run: cargo test --test fixtures
       - name: Dupes tests
         run: cargo test --test dupes
+      - name: Recent tests
+        run: cargo test --test recent
       - name: Delete test (predicted reclaim vs real free space)
         run: cargo test --test delete -- --nocapture
       - name: Memory test (small directories hold no scan memory)

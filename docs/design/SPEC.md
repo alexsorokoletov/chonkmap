@@ -72,7 +72,7 @@ tool marks the `reclaimable` value of that node as an estimate.
 
 ## 4. Agent surface
 
-- Sub-commands: `scan`, `top`, `tree`, `explain <path>...`, `batch`, `dupes`, `diff`, `volume`, `clean`.
+- Sub-commands: `scan`, `top`, `tree`, `explain <path>...`, `batch`, `dupes`, `recent`, `diff`, `volume`, `clean`.
 - JSON output with a schema version. The order of the output is deterministic.
 - Output format (amendment 8): JSON for an agent or a pipe, text for a person in a terminal.
 - Limits that control output size: top-N, depth, minimum size.
@@ -308,3 +308,10 @@ These points changed after the spike and the first real scans. REPORT.md gives t
     throttled. Clones and hard links are not copies. The command writes no file.
     `wasted` does not count bytes that a hard link or a clone outside DIR holds. `complete` is
     false if a file or a directory could not be read. A resource fork is part of the content.
+20. `recent [DIR]`: the directories that got data since a time, without a scan. It reads the
+    change log of macOS (FSEvents) from that time on, and then only the directories in the log.
+    The CoreServices framework is loaded when the command runs, so the other commands do not
+    pay for it. `new` and `changed` are separate, because a changed file counts whole.
+    `complete` is false (exit code 3) if the log has a gap that was not read in full, was too
+    long, or has directories that cannot be read. recent.md gives the rules and the limits.
+    The command writes no file.
