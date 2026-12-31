@@ -13,8 +13,12 @@ extern "C" {
 
 const ATTR_CMN_NAME: u32 = 0x1;
 const ATTR_CMN_OBJTYPE: u32 = 0x8;
+const ATTR_CMN_CRTIME: u32 = 0x200;
+const ATTR_CMN_MODTIME: u32 = 0x400;
+const ATTR_CMN_CHGTIME: u32 = 0x800;
 const ATTR_CMN_FLAGS: u32 = 0x0004_0000;
 const ATTR_CMN_FILEID: u32 = 0x0200_0000;
+const ATTR_CMN_ADDEDTIME: u32 = 0x1000_0000;
 const ATTR_CMN_ERROR: u32 = 0x2000_0000;
 const ATTR_CMN_RETURNED_ATTRS: u32 = 0x8000_0000;
 const ATTR_DIR_ENTRYCOUNT: u32 = 0x2;
@@ -54,6 +58,9 @@ pub const ENTRY_ATTRS: AttrList = AttrList {
 /// The same set with PRIVATESIZE, for a live read of one file.
 pub const ONE_ATTRS: AttrList = AttrList { forkattr: ENTRY_ATTRS.forkattr | ATTR_CMNEXT_PRIVATESIZE, ..ENTRY_ATTRS };
 
+/// The same set with the times of a file, for `recent`.
+pub const TIME_ATTRS: AttrList = AttrList { commonattr: ENTRY_ATTRS.commonattr | ATTR_CMN_CRTIME | ATTR_CMN_MODTIME | ATTR_CMN_CHGTIME | ATTR_CMN_ADDEDTIME, ..ENTRY_ATTRS };
+
 #[derive(Default)]
 pub struct Entry<'a> {
     pub name: &'a [u8],
@@ -71,6 +78,12 @@ pub struct Entry<'a> {
     pub cloneid: u64,
     pub ext: u64,
     pub refcnt: u32,
+    /// Seconds since 1970, only with TIME_ATTRS: birth, content change, attribute change, and
+    /// when the entry was added to its directory.
+    pub born: i64,
+    pub modified: i64,
+    pub changed: i64,
+    pub added: i64,
 }
 
 #[inline(always)]
@@ -94,8 +107,12 @@ pub fn parse_entry(b: &[u8], p: usize) -> (Entry<'_>, usize) {
         o += 8;
     }
     if rc & ATTR_CMN_OBJTYPE != 0 { e.typ = rd32(b, o); o += 4; }
+    if rc & ATTR_CMN_CRTIME != 0 { e.born = rd64(b, o) as i64; o += 16; }
+    if rc & ATTR_CMN_MODTIME != 0 { e.modified = rd64(b, o) as i64; o += 16; }
+    if rc & ATTR_CMN_CHGTIME != 0 { e.changed = rd64(b, o) as i64; o += 16; }
     if rc & ATTR_CMN_FLAGS != 0 { e.flags = rd32(b, o); o += 4; }
     if rc & ATTR_CMN_FILEID != 0 { e.fileid = rd64(b, o); o += 8; }
+    if rc & ATTR_CMN_ADDEDTIME != 0 { e.added = rd64(b, o) as i64; o += 16; }
     if rc & ATTR_CMN_ERROR != 0 { e.err = rd32(b, o); o += 4; }
     if rd & ATTR_DIR_ENTRYCOUNT != 0 { e.entries = rd32(b, o); o += 4; }
     if rd & ATTR_DIR_MOUNTSTATUS != 0 { e.mount = rd32(b, o); o += 4; }
@@ -111,8 +128,10 @@ pub fn parse_entry(b: &[u8], p: usize) -> (Entry<'_>, usize) {
 
 /// Reads the next batch of entries of an open directory. Returns the entry count.
 #[inline]
-pub fn read_dir_bulk(fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
-    let n = unsafe { getattrlistbulk(fd, &ENTRY_ATTRS, buf.as_mut_ptr() as *mut c_void, buf.len(), FSOPT_ATTR_CMN_EXTENDED as u64) };
+pub fn read_dir_bulk(fd: i32, buf: &mut [u8]) -> Result<usize, i32> { read_dir_attrs(fd, buf, &ENTRY_ATTRS) }
+#[inline]
+pub fn read_dir_attrs(fd: i32, buf: &mut [u8], attrs: &AttrList) -> Result<usize, i32> {
+    let n = unsafe { getattrlistbulk(fd, attrs, buf.as_mut_ptr() as *mut c_void, buf.len(), FSOPT_ATTR_CMN_EXTENDED as u64) };
     if n < 0 { Err(errno()) } else { Ok(n as usize) }
 }
 

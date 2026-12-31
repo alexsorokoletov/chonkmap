@@ -35,5 +35,8 @@ https://github.com/alexsorokoletov/chonkmap (check with `chonkmap --version`).
 - `chonkmap explain PATH`: all sizes of one path, and why (`shared_with`, notes).
 - `chonkmap explain A B C`: `together` = the bytes that the set frees when all of it is deleted.
 - `chonkmap dupes DIR`: files with equal content that are real copies (reads file contents).
+- `chonkmap recent --since 1h`: the directories that got data in that time, on the full disk or
+  below a DIR. No scan, so use it first for "what just filled the disk". `new` is bytes of new
+  files; `changed` is an upper limit, not growth.
 - `chonkmap volume`: free space, snapshots, and the gap that a scan cannot explain
   (snapshots hold the blocks of deleted files).

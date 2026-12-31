@@ -36,6 +36,7 @@ directory, use `--threads 1 --background`. See the incident note in
 cargo test --bin chonkmap                            # unit tests
 cargo test --test fixtures                          # expected numbers come from the fixture definition and from du
 cargo test --test dupes                             # files with equal content
+cargo test --test recent                            # directories that got data since a time
 cargo test --test delete -- --nocapture             # predicts the reclaim, deletes, compares with the real free-space change
 cargo test --release --test memory -- --nocapture   # small directories hold no scan memory
 ./scripts/bench.sh DIR                              # compare with du, GNU du, dust, dua

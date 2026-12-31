@@ -3,6 +3,7 @@
 mod dupes;
 mod human;
 mod query;
+mod recent;
 mod scan;
 mod sys;
 mod tree;
@@ -23,6 +24,10 @@ const MAX_AGE: u64 = 60;
 const BIG_VOLUME: u64 = 500_000;
 /// A kept scan is deleted after this number of seconds. CHONKMAP_CACHE_TTL sets another limit.
 const CACHE_TTL: u64 = 24 * 3600;
+/// `recent` stops reading the change log after this number of seconds, and reads at most this
+/// number of directories below the gaps of the log.
+const MAX_LOG: u64 = 120;
+const MAX_WALK: usize = 60_000;
 
 const HELP: &str = r#"chonkmap - what uses the real space on an APFS disk.
 It never changes or deletes your files. It writes no file, unless you give --keep. It reads no file contents, but for dupes.
@@ -52,6 +57,8 @@ COMMANDS
                    contents: 128K, then 1M of samples for each candidate ("probable").
                    --confirm reads the full files. --min SIZE: smallest file (10M).
                    --max-read SIZE: read budget (2G).
+  recent [DIR]     Directories (default: of the full disk) that got data in the last
+                   hour. No scan: it reads the change log of macOS. --since AGE: 30m, 6h.
   batch DIR -- QUERY -- QUERY ...
                    One scan of DIR answers many top, tree and explain queries (their
                    paths are relative to DIR). Use it for more than one question:
@@ -82,6 +89,8 @@ OUTPUT
   scan_root, scan_age_s  The scan that gave the answer.
   volume       snapshots: null = the count cannot be read. volume_used is read now;
                reconcile.volume_used_at_scan was read when the scan ran.
+  new, changed  recent: bytes of new files, and of older files that were written or moved
+               here. One changed byte counts the full file: changed is not growth.
   sharing      scan: files that can share blocks. full_clones: all blocks are shared
                with a clone. part_clones: some blocks are shared. hard_link_names.
                part_clones_not_mapped: part clones below 128K, not opened; their
@@ -89,7 +98,7 @@ OUTPUT
                volume root, so all partners are in the scan.
 
 OPTIONS
-  -n N             Item limit (top: 10, tree: 10 for each directory, diff: 10).
+  -n N             Item limit (top: 10, tree: 10 for each directory, diff, recent: 10).
   --by M           Sort by reclaimable (default), allocated, or logical.
   --files          top: list files only.
   --depth D        tree: levels below PATH (default 2).
@@ -137,7 +146,7 @@ Exit codes: 0 success, 1 error, 2 usage error, 3 partial scan (results are valid
 "#;
 
 #[derive(Clone)]
-struct Args { cmd: String, pos: Vec<String>, n: Option<usize>, by: Metric, files: bool, depth: u32, min: u64, cache: Option<PathBuf>, no_cache: bool, keep: bool, max_read: u64, confirm: bool, min_set: bool, min_file: u64, threads: Option<usize>, background: bool, exact: bool, map_min: u64, max_age: Option<u64>, max_age_set: bool, given: Vec<String> }
+struct Args { cmd: String, pos: Vec<String>, n: Option<usize>, by: Metric, files: bool, depth: u32, min: u64, cache: Option<PathBuf>, no_cache: bool, keep: bool, max_read: u64, confirm: bool, min_set: bool, min_file: u64, threads: Option<usize>, background: bool, exact: bool, map_min: u64, max_age: Option<u64>, max_age_set: bool, since: u64, given: Vec<String> }
 
 /// True = text for a person. False = JSON.
 static TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -193,7 +202,7 @@ fn parse_age(s: &str) -> Option<Option<u64>> {
 }
 
 fn parse_args(argv: Vec<String>) -> Args {
-    let mut a = Args { cmd: String::new(), pos: vec![], n: None, by: Metric::Reclaim, files: false, depth: 2, min: 0, cache: None, no_cache: false, keep: false, max_read: 2 << 30, confirm: false, min_set: false, min_file: 1 << 20, threads: None, background: false, exact: false, map_min: MAP_MIN, max_age: Some(MAX_AGE), max_age_set: false, given: vec![] };
+    let mut a = Args { cmd: String::new(), pos: vec![], n: None, by: Metric::Reclaim, files: false, depth: 2, min: 0, cache: None, no_cache: false, keep: false, max_read: 2 << 30, confirm: false, min_set: false, min_file: 1 << 20, threads: None, background: false, exact: false, map_min: MAP_MIN, max_age: Some(MAX_AGE), max_age_set: false, since: 3600, given: vec![] };
     let mut it = argv.into_iter();
     while let Some(x) = it.next() {
         let mut val = |name: &str| it.next().unwrap_or_else(|| usage(&format!("{name} needs a value")));
@@ -218,6 +227,7 @@ fn parse_args(argv: Vec<String>) -> Args {
             "--background" => a.background = true,
             "--exact" => a.exact = true,
             "--max-age" => { a.max_age = parse_age(&val("--max-age")).unwrap_or_else(|| usage("--max-age needs seconds (60, 30s, 5m, 1h) or never")); a.max_age_set = true }
+            "--since" => a.since = parse_age(&val("--since")).flatten().filter(|&s| s > 0).unwrap_or_else(|| usage("--since needs a time, for example 30m or 6h")),
             "--map-min" => a.map_min = parse_size(&val("--map-min")).unwrap_or_else(|| usage("--map-min needs a size")), // for tests and tuning
             s if s.starts_with('-') && s.len() > 1 => usage(&format!("unknown option {s}")),
             _ if a.cmd.is_empty() => a.cmd = x,
@@ -232,6 +242,7 @@ fn parse_args(argv: Vec<String>) -> Args {
         "explain" => &["--max-age"],
         "dupes" => &["-n", "--min", "--max-read", "--confirm", "--max-age"],
         "batch" => &["--max-age"],
+        "recent" => &["-n", "--since"],
         "diff" => &["-n", "--by", "--cache"],
         "volume" => &["--cache"],
         _ => &[],
@@ -647,6 +658,19 @@ fn cmd_dupes(a: &Args) -> i32 {
     0
 }
 
+/// Directories that got data in the last time, from the change log of macOS. No scan.
+fn cmd_recent(a: &Args) -> i32 {
+    if a.pos.len() > 1 { usage("recent takes one DIR. Example: chonkmap recent ~/Library --since 6h"); }
+    let root = canon(a.pos.first().map_or("/", |s| s));
+    if !is_dir(&root) { fail(&format!("{} is not a directory", show(&root))); }
+    // The log has the paths that people use: /Users, not /System/Volumes/Data/Users.
+    let in_log = match root.strip_prefix(DATA.as_bytes()) { Some(b"") => b"/".to_vec(), Some(r) if r[0] == b'/' => r.to_vec(), _ => root.clone() };
+    let o = recent::Options { since_s: a.since, limit: a.n.unwrap_or(10).max(1), max_log: std::time::Duration::from_secs(MAX_LOG), max_walk: MAX_WALK };
+    let (out, complete) = recent::recent(&root, &in_log, &o).unwrap_or_else(|e| fail(&e));
+    emit(&out);
+    if complete { 0 } else { 3 }
+}
+
 fn cmd_diff(a: &Args) -> i32 {
     let (old, new) = match a.pos.len() {
         2 => (PathBuf::from(&a.pos[0]), PathBuf::from(&a.pos[1])),
@@ -701,6 +725,7 @@ fn main() {
         "top" | "tree" | "explain" => cmd_query(&a),
         "diff" => cmd_diff(&a),
         "dupes" => cmd_dupes(&a),
+        "recent" => cmd_recent(&a),
         "volume" => cmd_volume(&a),
         "clean" => { let (n, b) = delete_caches(0); emit(&format!("{{\"schema\":1,\"command\":\"clean\",\"deleted\":{n},\"bytes\":{b}}}")); 0 }
         "" => { print!("{HELP}"); 2 }

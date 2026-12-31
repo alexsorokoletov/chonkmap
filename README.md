@@ -27,6 +27,7 @@ chonkmap top ~/Library -n 15       # the 15 largest items, with the bytes that c
 chonkmap explain ~/Library/Caches  # why a path frees what it frees
 chonkmap scan ~ --keep             # keep the scan: later queries answer in milliseconds
 chonkmap dupes ~/Downloads         # real copies with equal content
+chonkmap recent --since 1h         # which directories got data in the last hour, with no scan
 chonkmap --help                    # the full interface; sufficient for an agent
 ```
 
@@ -71,6 +72,7 @@ cargo install --path .         # or: ./scripts/install.sh (installs in ~/.local/
 - [Commands, output format, sizes, shared blocks](docs/commands.md)
 - [Kept scans and cache age](docs/kept-scans.md)
 - [Duplicates](docs/dupes.md)
+- [Recent changes](docs/recent.md)
 - [Load on the machine](docs/load.md)
 - [Specification](docs/design/SPEC.md)
 - [Report: measured numbers and limits](docs/design/REPORT.md)

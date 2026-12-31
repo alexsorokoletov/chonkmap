@@ -218,6 +218,18 @@ fn dupes(v: &Value, out: &mut String) {
     notes(v, out);
 }
 
+fn recent(v: &Value, out: &mut String) {
+    let _ = writeln!(out, "{}: {} in new files and up to {} in changed files, in the last {}. {} of the log read.",
+        s(v, "path"), size(n(v, "new")), size(n(v, "changed")), age(n(v, "since_s")), if n(v, "dirs_read") == 1 { "1 directory".into() } else { format!("{} directories", count(n(v, "dirs_read"))) });
+    let items = v["items"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
+    if items.is_empty() { out.push_str("No new or changed files.\n"); } else { out.push_str("        NEW    CHANGED     FILES  PATH\n"); }
+    for it in items { let _ = writeln!(out, "{:>11}  {:>9}  {:>8}  {}", size(n(it, "new")), size(n(it, "changed")), count(n(it, "files")), label(it, s(it, "path"))); }
+    let r = &v["rest"];
+    if n(r, "files") > 0 { let _ = writeln!(out, "{:>11}  {:>9}  {:>8}  (rest)", size(n(r, "new")), size(n(r, "changed")), count(n(r, "files"))); }
+    if v["complete"] == false { out.push_str("Not complete: see the notes.\n"); }
+    notes(v, out);
+}
+
 fn diff(v: &Value, out: &mut String) {
     let d = &v["delta"];
     let _ = writeln!(out, "Change from {} to {}", s(&v["old"], "path"), s(&v["new"], "path"));
@@ -265,6 +277,7 @@ pub fn render(json: &str) -> String {
         "diff" => diff(&v, &mut out),
         "volume" => volume_lines(&v, &mut out),
         "dupes" => dupes(&v, &mut out),
+        "recent" => recent(&v, &mut out),
         "batch" => {
             for r in v["results"].as_array().into_iter().flatten() { out.push('\n'); out.push_str(&render(&r.to_string())); }
         }

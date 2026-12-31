@@ -1,6 +1,6 @@
 # Commands and output
 
-Back to the [README](../README.md). Other guides: [kept scans](kept-scans.md), [duplicates](dupes.md), [load on the machine](load.md).
+Back to the [README](../README.md). Other guides: [kept scans](kept-scans.md), [duplicates](dupes.md), [recent changes](recent.md), [load on the machine](load.md).
 
 ## Commands
 
@@ -13,6 +13,7 @@ chonkmap explain ~/Library/Caches
 chonkmap explain build-a build-b   # the bytes that the two free when both are deleted
 chonkmap diff                   # what changed between the last two kept scans
 chonkmap dupes ~/Downloads      # files with equal content that are real copies (reads file contents)
+chonkmap recent --since 6h      # which directories got data in the last 6 hours (no scan)
 chonkmap batch ~/proj -- top . -n 5 -- explain a b -- tree src   # many questions, one scan, no file
 chonkmap clean                  # delete the kept scans in the current directory
 chonkmap volume                 # container, snapshots, and the gap the scan cannot explain
